@@ -254,10 +254,10 @@ per-document.
 | `templatesDir`             | `string`                 |     | Directory containing EJS/HTML page templates. Defaults to `<projectRoot>/src/html`.                                                                |
 | `imagesDir`                | `string`                 |     | Directory containing image assets. Defaults to `<projectRoot>/src/images`.                                                                         |
 | `fontsDir`                 | `string`                 |     | Directory containing font assets. Defaults to `<projectRoot>/src/styles/fonts`.                                                                    |
-| `pageNumbersFontPath`      | `string`                 |     | TTF font used for injected page numbers. Defaults to `<fontsDir>/Philosopher/Philosopher-Regular.ttf`.                                             |
+| `pageNumbersFontPath`      | `string`                 |     | TTF font for the PDF header/page numbers (drawn as non-selectable outlines). Defaults to `<fontsDir>/Philosopher/Philosopher-Regular.ttf`.         |
 | `cssPath`                  | `string`                 |     | Absolute path to the compiled CSS file copied into the HTML build output. Defaults to `<outputPath>/output.css`.                                   |
 | `draftWatermarkHtml`       | `string`                 |     | HTML string injected as a watermark on every page in non-production builds. Example: `'<strong>Draft</strong>'`. Default: `''`.                    |
-| `chapterRefPattern`        | `string \| null`         |     | Regex character class body for inline room-reference linking. E.g. `'A-FPQS'` matches `(A4)`, `(S12)`. Default: `'A-K'`. Set to `null` to disable. |
+| `chapterRefPattern`        | `string \| null`         |     | Regex character class body for room-reference/header linking. E.g. `'A-FPQS'` matches `(A4)`, `(S12)`. Default: `'A-K'`. Set to `null` to disable. |
 | `buildLang`                | `'en' \| 'ru'`           |     | Resolved build language, defaulting from `OB_LANG`. Used by `convertStatsInserts` and the `parseLangBlocks` macro. Default: `'en'`.                |
 | `aliases`                  | `AliasEntry[]`           |     | Extra `[pattern, replacement]` pairs appended to the alias macro. Pattern may be a string or a global `RegExp`.                                    |
 | `macros`                   | `MacroFn[]`              |     | Additional `(markdown, config) => markdown` transforms appended after the built-in macro pipeline.                                                 |
@@ -651,8 +651,15 @@ Auto-links room references and room headings. Two passes run sequentially:
 1. **Inline refs** (`linkChapters`): `(A4)` → `<a class="linkified" target="_self" href="#room-a4">(A4)</a>`. Matched
    prefixes come from `config.chapterRefPattern` (a regex character class body). Default: `'A-K'`. Set to `null` to skip
    this pass entirely.
-2. **Headings** (`linkHeaders`): `## A2. Throne Room` → `<h2 id="room-a2">A2. Throne Room</h2>`. Matched prefixes are
-   hardcoded to `[A-FPQS]` and are not affected by `chapterRefPattern`.
+2. **Headings** (`linkHeaders`): `## A2. Throne Room` → `<h2 id="room-a2">A2. Throne Room</h2>`. Uses the same
+   `chapterRefPattern` prefixes as inline refs, so headings and references always agree. Skipped too when the pattern is
+   `null`.
+
+> **Changed:** heading prefixes used to be hardcoded to `[A-FPQS]`. With the default `'A-K'`, headings such as `## P1.`,
+> `## Q1.` or `## S1.` no longer get a `room-…` id. Set `chapterRefPattern` explicitly (e.g. `'A-FPQS'`) to keep the old
+> behaviour.
+
+With `chapterRefPattern: 'A-FPQS'`:
 
 ```markdown
 The passage leads to (A4). → …<a class="linkified" target="_self" href="#room-a4">(A4)</a>.

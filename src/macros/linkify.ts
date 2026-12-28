@@ -12,7 +12,7 @@
  *
  * The set of accepted area prefixes is configurable via `config.chapterRefPattern`
  * (a regex character class body, e.g. `'A-FPQS'`). Set to `null` to disable
- * room linking entirely. Defaults to `'A-FPQS'`.
+ * room linking entirely. Defaults to `'A-K'`.
  *
  * @module macros/linkify
  * @pipeline markdown
@@ -66,10 +66,11 @@ const linkChapters = (text: string, pattern: string): string => {
  * Matches lines like `## A2. Throne Room` or `### S1. Engine Bay`.
  *
  * @param text - Source Markdown string.
+ * @param pattern - Regex character class body, e.g. `'A-FPQS'`.
  * @returns Markdown with room headings replaced by explicit HTML heading tags.
  */
-const linkHeaders = (text: string): string => {
-  const headerRegex = /^(#+)\s([A-FPQS]\d+)\.\s(.+)$/gm
+const linkHeaders = (text: string, pattern: string): string => {
+  const headerRegex = new RegExp(`^(#+)\\s([${pattern}]\\d+)\\.\\s(.+)$`, 'gm')
 
   return text.replace(headerRegex, (_match, hashes: string, roomRef: string, headerText: string) => {
     const level = hashes.length
@@ -92,5 +93,5 @@ export const linkify: MacroFn = (markdown, config) => {
   }
   const pattern = config.chapterRefPattern ?? 'A-K'
 
-  return linkHeaders(linkChapters(markdown, pattern))
+  return linkHeaders(linkChapters(markdown, pattern), pattern)
 }
