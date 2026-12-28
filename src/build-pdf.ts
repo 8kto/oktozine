@@ -2,12 +2,23 @@
 
 import { mkdir } from 'node:fs/promises'
 
-import fontkit from '@pdf-lib/fontkit'
+import fontkit, { FontkitFont } from '@pdf-lib/fontkit'
 import chalk from 'chalk'
 import fs from 'fs-extra'
 import { JSDOM } from 'jsdom'
 import path from 'path'
-import { PDFArray, PDFDict, PDFDocument, PDFFont, PDFHexString, PDFName, PDFRawStream, PDFRef, rgb } from 'pdf-lib'
+import {
+  Color,
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFHexString,
+  PDFName,
+  PDFPage,
+  PDFRawStream,
+  PDFRef,
+  rgb,
+} from 'pdf-lib'
 import puppeteer from 'puppeteer'
 
 import { getConsumingAppVersion } from './lib/config'
@@ -541,6 +552,66 @@ interface IDecorateOptions {
   skipFooter?: number[]
 }
 
+// Header/footer text is drawn as vector outlines (glyph paths) rather than with
+// PDFPage.drawText, so it isn't embedded as a PDF text object and can't be
+// selected/copied by readers — only the visible shape is written to the page.
+
+/**
+ * pdf-lib's drawSvgPath() flips the Y axis to match SVG's convention (Y grows
+ * downward), but fontkit glyph paths are already in PDF-style, Y-up font units.
+ * Negating every Y coordinate here cancels that flip out so glyphs render
+ * right-side up.
+ *
+ * fontkit glyph paths only ever emit M/L/Q/C/Z commands (see @pdf-lib/fontkit's
+ * Path.toSVG); each of them pairs its args as (x, y) coordinates, so negating
+ * every odd-indexed arg flips just the Y half of each pair.
+ */
+export const flipSvgPathY = (svgPath: string): string =>
+  svgPath.replace(/([MLQCZ])([^MLQCZ]*)/g, (_match, cmd: string, argsStr: string) => {
+    if (!argsStr) {
+      return cmd
+    }
+    const args = argsStr.trim().split(' ').map(Number)
+    for (let i = 1; i < args.length; i += 2) {
+      args[i] = -args[i]
+    }
+
+    return cmd + args.join(' ')
+  })
+
+export const widthOfOutlineTextAtSize = (font: FontkitFont, text: string, size: number): number => {
+  const { positions } = font.layout(text)
+  const totalAdvance = positions.reduce((sum, p) => sum + p.xAdvance, 0)
+
+  return (totalAdvance * size) / font.unitsPerEm
+}
+
+/** Draws `text` as filled vector shapes (glyph outlines) instead of a selectable text object. */
+const drawTextOutline = (
+  page: PDFPage,
+  text: string,
+  font: FontkitFont,
+  opts: { x: number; y: number; size: number; color: Color },
+): void => {
+  const { glyphs, positions } = font.layout(text)
+  const scale = opts.size / font.unitsPerEm
+  let penX = opts.x
+
+  glyphs.forEach((glyph, i) => {
+    const { xAdvance, xOffset, yOffset } = positions[i]
+    const svgPath = glyph.path.toSVG()
+    if (svgPath) {
+      page.drawSvgPath(flipSvgPathY(svgPath), {
+        x: penX + xOffset * scale,
+        y: opts.y + yOffset * scale,
+        scale,
+        color: opts.color,
+      })
+    }
+    penX += xAdvance * scale
+  })
+}
+
 /**
  * Draws a centered page number footer and a centered title header on each page.
  * All skip arrays use 1-based page numbers; negative values count from the end
@@ -549,7 +620,7 @@ interface IDecorateOptions {
 const decoratePdfPages = (
   mergedPdf: PDFDocument,
   headerText: string,
-  font: PDFFont,
+  font: FontkitFont,
   opts: IDecorateOptions = {},
 ): void => {
   const grayColor = rgb255(137, 137, 137)
@@ -568,13 +639,18 @@ const decoratePdfPages = (
     const pageNumStr = String(pageNum)
 
     if (!skipBoth.has(pageNum) && !skipHdr.has(pageNum)) {
-      const hdrWidth = font.widthOfTextAtSize(headerText, fontSize)
-      page.drawText(headerText, { x: (width - hdrWidth) / 2, y: height - 14, size: fontSize, font, color: grayColor })
+      const hdrWidth = widthOfOutlineTextAtSize(font, headerText, fontSize)
+      drawTextOutline(page, headerText, font, {
+        x: (width - hdrWidth) / 2,
+        y: height - 14,
+        size: fontSize,
+        color: grayColor,
+      })
     }
 
     if (!skipBoth.has(pageNum) && !skipFtr.has(pageNum)) {
-      const numWidth = font.widthOfTextAtSize(pageNumStr, fontSize)
-      page.drawText(pageNumStr, { x: (width - numWidth) / 2, y: 8, size: fontSize, font, color: grayColor })
+      const numWidth = widthOfOutlineTextAtSize(font, pageNumStr, fontSize)
+      drawTextOutline(page, pageNumStr, font, { x: (width - numWidth) / 2, y: 8, size: fontSize, color: grayColor })
     }
   })
 }
@@ -583,7 +659,7 @@ const decoratePdfPages = (
 const decoratePagesInRange = (
   pdf: PDFDocument,
   headerText: string,
-  font: PDFFont,
+  font: FontkitFont,
   fromPage: number,
   toPage: number,
   opts: IDecorateOptions = {},
@@ -601,18 +677,23 @@ const decoratePagesInRange = (
     const { width, height } = page.getSize()
 
     if (!skipBoth.has(pageNum) && !skipHdr.has(pageNum)) {
-      const hdrWidth = font.widthOfTextAtSize(headerText, fontSize)
-      page.drawText(headerText, { x: (width - hdrWidth) / 2, y: height - 14, size: fontSize, font, color: grayColor })
+      const hdrWidth = widthOfOutlineTextAtSize(font, headerText, fontSize)
+      drawTextOutline(page, headerText, font, {
+        x: (width - hdrWidth) / 2,
+        y: height - 14,
+        size: fontSize,
+        color: grayColor,
+      })
     }
     if (!skipBoth.has(pageNum) && !skipFtr.has(pageNum)) {
       const numStr = String(pageNum)
-      const numWidth = font.widthOfTextAtSize(numStr, fontSize)
-      page.drawText(numStr, { x: (width - numWidth) / 2, y: 8, size: fontSize, font, color: grayColor })
+      const numWidth = widthOfOutlineTextAtSize(font, numStr, fontSize)
+      drawTextOutline(page, numStr, font, { x: (width - numWidth) / 2, y: 8, size: fontSize, color: grayColor })
     }
   }
 }
 
-const isBlankPage = (doc: PDFDocument, page: ReturnType<typeof doc.getPage>): boolean => {
+export const isBlankPage = (doc: PDFDocument, page: ReturnType<typeof doc.getPage>): boolean => {
   const resolve = (ref: unknown): unknown => (ref instanceof PDFRef ? doc.context.lookup(ref) : ref)
 
   const contents = page.node.get(PDFName.of('Contents'))
@@ -643,6 +724,63 @@ const isBlankPage = (doc: PDFDocument, page: ReturnType<typeof doc.getPage>): bo
   return false
 }
 
+/**
+ * Chrome can also insert one or more blank pages — sized like the content
+ * that precedes them, not like what follows — immediately before a page
+ * that switches to a different named `@page` size (e.g. the bestiary's
+ * landscape content pages giving way to the back cover's portrait
+ * `fullpage_image` page). Unlike the trailing-blank-page case, these survive
+ * a simple "is the last page blank" check, because the page right after
+ * them renders real content, not blank.
+ *
+ * Must run *after* rebuildNamedDestinations: it can remove pages from the
+ * middle of the document, which would invalidate the pageOffset + localIdx
+ * arithmetic that function relies on. Removing pages here is safe because
+ * the artifacts are, by construction, blank — nothing has a named
+ * destination pointing at them.
+ *
+ * `PDFDocument.removePage()` doesn't invalidate pdf-lib's internal page
+ * cache — only `addPage`/`insertPage` do — so `doc.getPage()`/`getPages()`
+ * can return a stale, longer-than-reality array as soon as *anything* has
+ * called `removePage()` on this document before (e.g. the trailing-blank
+ * trim right above this function's call site). `doc.getPageCount()` stays
+ * accurate though (it's a plain counter), so slicing the stale array down
+ * to that count recovers the true current page list. From there we keep
+ * our own snapshot in sync by hand instead of re-querying the document
+ * mid-loop, since our own removals would go stale the same way.
+ */
+export const trimPageSizeTransitionArtifacts = (doc: PDFDocument): number => {
+  let trimmed = 0
+  const pages = doc.getPages().slice(0, doc.getPageCount())
+  let anchorIdx = pages.length - 1
+
+  while (anchorIdx > 0) {
+    const anchorPage = pages[anchorIdx]
+    const candidateIdx = anchorIdx - 1
+    const candidatePage = pages[candidateIdx]
+
+    if (!isBlankPage(doc, candidatePage)) {
+      break
+    }
+
+    const anchorSize = anchorPage.getSize()
+    const candidateSize = candidatePage.getSize()
+    if (anchorSize.width === candidateSize.width && anchorSize.height === candidateSize.height) {
+      // Same size as the page it precedes — not a size-transition artifact,
+      // leave it alone rather than guess.
+      break
+    }
+
+    logger.debug(chalk.gray(`Trimmed blank page-size-transition artifact before page ${anchorIdx + 1}`))
+    doc.removePage(candidateIdx)
+    pages.splice(candidateIdx, 1)
+    trimmed++
+    anchorIdx--
+  }
+
+  return trimmed
+}
+
 const mergeChunks = async (
   chunkBuffers: Buffer[],
   headerText: string,
@@ -651,9 +789,8 @@ const mergeChunks = async (
   anchorPageOut?: Map<string, number>,
 ): Promise<Uint8Array> => {
   const mergedPdf = await PDFDocument.create()
-  mergedPdf.registerFontkit(fontkit)
   const philosopherBytes = await fs.readFile(fontPath)
-  const font = await mergedPdf.embedFont(philosopherBytes)
+  const font = fontkit.create(philosopherBytes)
 
   const chunkMeta: Array<{ doc: PDFDocument; pageOffset: number; pageCount: number }> = []
   let pageOffset = 0
@@ -685,6 +822,11 @@ const mergeChunks = async (
   const endRebuildNamedDestinations = measure('Rebuild PDF links')
   rebuildNamedDestinations(mergedPdf, chunkMeta, anchorPageOut)
   logger.info(chalk.gray(endRebuildNamedDestinations()))
+
+  const trimmedArtifacts = trimPageSizeTransitionArtifacts(mergedPdf)
+  if (trimmedArtifacts > 0) {
+    logger.info(chalk.gray(`Trimmed ${trimmedArtifacts} blank page-size-transition artifact(s)`))
+  }
 
   decoratePdfPages(mergedPdf, headerText, font, decorateOpts)
 
@@ -957,8 +1099,7 @@ const createDocumentContentPdf = async (
           newPages.forEach((page, i) => mergedDoc.insertPage(tocStartPage - 1 + i, page))
 
           // 4. Decorate only the spliced pages (merged PDF is already decorated elsewhere)
-          mergedDoc.registerFontkit(fontkit)
-          const patchFont = await mergedDoc.embedFont(await fs.readFile(pageNumbersFontPath))
+          const patchFont = fontkit.create(await fs.readFile(pageNumbersFontPath))
           decoratePagesInRange(mergedDoc, config.header ?? '', patchFont, tocStartPage, tocEndPage, decorateOpts)
 
           let phase4Bytes = await mergedDoc.save()

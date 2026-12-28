@@ -59,6 +59,10 @@ const DEFAULT_STATS_LANG: BuildLang = 'en'
  * | `CL`  | CL    | Сложность             | Challenge Level        |
  * | `S`   | S     | Спасброски            | Saving Throws          |
  * | `MR`  | MR    | Устойчивость к магии  | Magic Resistance       |
+ *
+ * TODO: the maps also carry undocumented system-specific keys (`Skill`, `St`,
+ * `In`, `Armor`, `Dmg`). They are temporary and will move to an external,
+ * per-module config; `Dmg` duplicates `DMG` until then.
  */
 const statsTranslations: Record<BuildLang, Map<string, string>> = {
   en: new Map([
@@ -75,6 +79,13 @@ const statsTranslations: Record<BuildLang, Map<string, string>> = {
     ['CL', 'CL'],
     ['S', 'S'],
     ['MR', 'MR'],
+
+    // TODO: system-specific keys (Skill/St/In/Armor/Dmg) — move to an external, per-module config
+    ['Skill', 'Skill'],
+    ['St', 'Stamina'],
+    ['In', 'Initiative'],
+    ['Armor', 'Armour'],
+    ['Dmg', 'Damage'],
   ]),
   ru: new Map([
     ['Atk', 'Атаки'],
@@ -90,6 +101,13 @@ const statsTranslations: Record<BuildLang, Map<string, string>> = {
     ['CL', 'Сложность'],
     ['S', 'Спасброски'],
     ['MR', 'Устойчивость к магии'],
+
+    // TODO: see the note in the `en` map above
+    ['Skill', 'Умение'],
+    ['St', 'Выносливость'],
+    ['In', 'Инициатива'],
+    ['Armor', 'Броня'],
+    ['Dmg', 'Урон'],
   ]),
 }
 

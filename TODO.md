@@ -2,3 +2,5 @@
 - номера страниц в TOC
 - handleLists(content), обрабатывает обычные списки, должен только стат-блоки (?)
 - rename: room to chapter
+- glue items в конфиг
+- stats-insert: вынести системные ключи (Skill/St/In/Armor/Dmg) во внешний конфиг модуля; убрать дубль Dmg/DMG

@@ -192,7 +192,7 @@ Usage: oktozine <document IDs> [options]
 --config <path>                     Path to a custom build config file
 --output-dir <path>                 Base output directory (default: <project-root>/build); final PDFs go into <path>/release/
 --release-dir <path>                Directory where final merged PDFs are written (overrides <output-dir>/release)
---markdown-dir <path>               Directory containing Markdown source files (overrides config markdownPath)
+--markdown-dir <path>               Directory containing Markdown source files (overrides markdownPath for every document)
 --port <port>                       Port for server sub-commands (overrides config webServerPort)
 ```
 
@@ -250,14 +250,14 @@ per-document.
 | `skipFooter`               | `number[]`               |     | Same, but footer only                                                                                                                              |
 | `bookmarksConfig`          | `IBookmarksConfig`       |     | PDF bookmark config: `{ config: string; skipFirstPages?: number; skipLastPages?: number }`                                                         |
 | `projectRoot`              | `string`                 |     | Absolute path to the consuming app root. Defaults to `process.cwd()`.                                                                              |
-| `markdownPath`             | `string`                 |     | Directory containing Markdown sources. Defaults to `<projectRoot>/src/markdown`. Set via `--markdown-dir`.                                         |
+| `markdownPath`             | `string`                 |     | Markdown sources dir, relative to `projectRoot`. Default `src/markdown`. Precedence: `--markdown-dir` > document > top-level.                      |
 | `templatesDir`             | `string`                 |     | Directory containing EJS/HTML page templates. Defaults to `<projectRoot>/src/html`.                                                                |
 | `imagesDir`                | `string`                 |     | Directory containing image assets. Defaults to `<projectRoot>/src/images`.                                                                         |
 | `fontsDir`                 | `string`                 |     | Directory containing font assets. Defaults to `<projectRoot>/src/styles/fonts`.                                                                    |
-| `pageNumbersFontPath`      | `string`                 |     | TTF font used for injected page numbers. Defaults to `<fontsDir>/Philosopher/Philosopher-Regular.ttf`.                                             |
+| `pageNumbersFontPath`      | `string`                 |     | TTF font for the PDF header/page numbers (drawn as non-selectable outlines). Defaults to `<fontsDir>/Philosopher/Philosopher-Regular.ttf`.         |
 | `cssPath`                  | `string`                 |     | Absolute path to the compiled CSS file copied into the HTML build output. Defaults to `<outputPath>/output.css`.                                   |
 | `draftWatermarkHtml`       | `string`                 |     | HTML string injected as a watermark on every page in non-production builds. Example: `'<strong>Draft</strong>'`. Default: `''`.                    |
-| `chapterRefPattern`        | `string \| null`         |     | Regex character class body for inline room-reference linking. E.g. `'A-FPQS'` matches `(A4)`, `(S12)`. Default: `'A-K'`. Set to `null` to disable. |
+| `chapterRefPattern`        | `string \| null`         |     | Regex character class body for room-reference/header linking. E.g. `'A-FPQS'` matches `(A4)`, `(S12)`. Default: `'A-K'`. Set to `null` to disable. |
 | `buildLang`                | `'en' \| 'ru'`           |     | Resolved build language, defaulting from `OB_LANG`. Used by `convertStatsInserts` and the `parseLangBlocks` macro. Default: `'en'`.                |
 | `aliases`                  | `AliasEntry[]`           |     | Extra `[pattern, replacement]` pairs appended to the alias macro. Pattern may be a string or a global `RegExp`.                                    |
 | `macros`                   | `MacroFn[]`              |     | Additional `(markdown, config) => markdown` transforms appended after the built-in macro pipeline.                                                 |
@@ -276,6 +276,21 @@ All `IBaseConfig` fields apply and can be overridden per-document. Document-spec
 | `skipBuild`         | `boolean`        | Exclude this document from default (no-args) builds                             |
 | `buildPartSize`     | `number`         | Pages per PDF chunk (overrides auto-calculation)                                |
 | `buildProcessesNum` | `number`         | Number of parallel Chromium instances for this document                         |
+
+### Per-document sources
+
+Every document can read from its own Markdown directory. Relative paths resolve against `projectRoot` (default: cwd):
+
+```js
+export default {
+  version: '2.3',
+  releaseDocumentIds: ['player', 'referee'],
+  documents: [
+    { id: 'player', documentTitle: 'Player Book', markdownPath: 'src/markdown/player-book' },
+    { id: 'referee', documentTitle: 'Referee Book', markdownPath: 'src/markdown/referee-book' },
+  ],
+}
+```
 
 ### PDF chunk tuning — measured build times (main module)
 
@@ -636,8 +651,15 @@ Auto-links room references and room headings. Two passes run sequentially:
 1. **Inline refs** (`linkChapters`): `(A4)` → `<a class="linkified" target="_self" href="#room-a4">(A4)</a>`. Matched
    prefixes come from `config.chapterRefPattern` (a regex character class body). Default: `'A-K'`. Set to `null` to skip
    this pass entirely.
-2. **Headings** (`linkHeaders`): `## A2. Throne Room` → `<h2 id="room-a2">A2. Throne Room</h2>`. Matched prefixes are
-   hardcoded to `[A-FPQS]` and are not affected by `chapterRefPattern`.
+2. **Headings** (`linkHeaders`): `## A2. Throne Room` → `<h2 id="room-a2">A2. Throne Room</h2>`. Uses the same
+   `chapterRefPattern` prefixes as inline refs, so headings and references always agree. Skipped too when the pattern is
+   `null`.
+
+> **Changed:** heading prefixes used to be hardcoded to `[A-FPQS]`. With the default `'A-K'`, headings such as `## P1.`,
+> `## Q1.` or `## S1.` no longer get a `room-…` id. Set `chapterRefPattern` explicitly (e.g. `'A-FPQS'`) to keep the old
+> behaviour.
+
+With `chapterRefPattern: 'A-FPQS'`:
 
 ```markdown
 The passage leads to (A4). → …<a class="linkified" target="_self" href="#room-a4">(A4)</a>.

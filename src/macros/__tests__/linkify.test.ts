@@ -95,6 +95,15 @@ describe('linkify chapterRefPattern config', () => {
     expect(result).toContain('href="#room-a4"')
   })
 
+  it('applies custom chapterRefPattern to headers too', () => {
+    const conf = { chapterRefPattern: 'CENSW' } as unknown as IDocumentConfig
+    const input = '## W4. Fortune teller\n\nSee (W4).\n\n## A1. Not a room'
+    const result = linkify(input, conf)
+    expect(result).toContain('<h2 id="room-w4">W4. Fortune teller</h2>')
+    expect(result).toContain('href="#room-w4"')
+    expect(result).toContain('## A1. Not a room')
+  })
+
   it('skips room linking when chapterRefPattern is null', () => {
     const conf = { chapterRefPattern: null } as unknown as IDocumentConfig
     const input = 'Go to (A4).'
