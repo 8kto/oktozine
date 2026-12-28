@@ -1,8 +1,16 @@
 /** @jest-environment node */
 
+import type { FontkitFont } from '@pdf-lib/fontkit'
 import { PDFDocument } from 'pdf-lib'
 
-import { buildChunkRanges, isBlankPage, resolveChunkPlan, trimPageSizeTransitionArtifacts } from '../build-pdf'
+import {
+  buildChunkRanges,
+  flipSvgPathY,
+  isBlankPage,
+  resolveChunkPlan,
+  trimPageSizeTransitionArtifacts,
+  widthOfOutlineTextAtSize,
+} from '../build-pdf'
 import { IDocumentConfig } from '../types'
 
 // ── trimPageSizeTransitionArtifacts ──────────────────────────────────────────
@@ -218,5 +226,45 @@ describe('resolveChunkPlan', () => {
     const { chunkSize } = resolveChunkPlan(base, 7)
     // min(4, 7)=4 workers; ceil(7/4)=2
     expect(chunkSize).toBe(2)
+  })
+})
+
+// ── outline header/footer helpers ────────────────────────────────────────────
+
+describe('flipSvgPathY', () => {
+  it('negates only the Y half of each coordinate pair', () => {
+    expect(flipSvgPathY('M10 20L30 -40Q1 2 3 4C1 2 3 4 5 6Z')).toBe('M10 -20L30 40Q1 -2 3 -4C1 -2 3 -4 5 -6Z')
+  })
+
+  it('keeps argument-less commands and empty paths intact', () => {
+    expect(flipSvgPathY('Z')).toBe('Z')
+    expect(flipSvgPathY('')).toBe('')
+  })
+
+  it('handles fractional coordinates', () => {
+    expect(flipSvgPathY('M0.5 1.25L-2.75 -3')).toBe('M0.5 -1.25L-2.75 3')
+  })
+})
+
+describe('widthOfOutlineTextAtSize', () => {
+  const fakeFont = (advances: number[], unitsPerEm = 1000): FontkitFont => ({
+    unitsPerEm,
+    layout: () => ({
+      glyphs: advances.map((_, id) => ({ id, path: { toSVG: () => '' } })),
+      positions: advances.map((xAdvance) => ({ xAdvance, yAdvance: 0, xOffset: 0, yOffset: 0 })),
+    }),
+  })
+
+  it('sums glyph advances and scales them from font units to the given size', () => {
+    // (500 + 250 + 250) units * 10pt / 1000 upem = 10pt
+    expect(widthOfOutlineTextAtSize(fakeFont([500, 250, 250]), 'abc', 10)).toBe(10)
+  })
+
+  it('respects unitsPerEm', () => {
+    expect(widthOfOutlineTextAtSize(fakeFont([1024], 2048), 'a', 12)).toBe(6)
+  })
+
+  it('returns 0 for empty text', () => {
+    expect(widthOfOutlineTextAtSize(fakeFont([]), '', 12)).toBe(0)
   })
 })

@@ -36,6 +36,36 @@ declare module 'hyphenopoly' {
 }
 
 declare module '@pdf-lib/fontkit' {
-  const fontkit: import('pdf-lib').Fontkit
+  export interface FontkitPath {
+    toSVG(): string
+  }
+
+  export interface FontkitGlyph {
+    id: number
+    path: FontkitPath
+  }
+
+  export interface FontkitGlyphPosition {
+    xAdvance: number
+    yAdvance: number
+    xOffset: number
+    yOffset: number
+  }
+
+  export interface FontkitGlyphRun {
+    glyphs: FontkitGlyph[]
+    positions: FontkitGlyphPosition[]
+  }
+
+  export interface FontkitFont {
+    unitsPerEm: number
+    layout(text: string): FontkitGlyphRun
+  }
+
+  export interface Fontkit {
+    create(buffer: Uint8Array, postscriptName?: string): FontkitFont
+  }
+
+  const fontkit: Fontkit
   export default fontkit
 }
